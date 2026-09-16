@@ -485,16 +485,13 @@ def run_five_fold_cv(output_dir):
     for (fold, (outer_train_idx, outer_test_idx)) in enumerate(outer_splitter.split(np.zeros(len(samples)), labels, groups), start=1):
         fold_result = train_one_fold(fold=fold, outer_train_idx=outer_train_idx, outer_test_idx=outer_test_idx)
 
-        # function is defined below.
-  
+        # function is defined below. 
         save_fold_results(fold_result=fold_result, output_dir=output_dir)
         all_fold_metrics.append(fold_result["test_metrics"])
         del fold_result
     return all_fold_metrics
 
 # Step 8: Save results
-# ============================================================
-
 def save_split_samples(file_path, train_idx, test_idx):
     with file_path.open("w", newline="") as file:
         writer = csv.writer(file, delimiter="\t")
@@ -530,254 +527,29 @@ def save_fold_results(fold_result, output_dir):
         json.dump(fold_result["inner_oof_metrics"], file, indent=2)
     with (fold_dir / "inner_cv_history.json").open("w") as file:
         json.dump(fold_result["inner_fold_information"], file, indent=2)
-
-    # ========================================================
-    # Save outer train/test membership
-    # ========================================================
-
     save_split_samples(file_path=fold_dir / "split_samples.tsv", train_idx=fold_result["outer_train_idx"], test_idx=fold_result["outer_test_idx"])
 
-    # ========================================================
-    # Save inner-CV OOF predictions
-    #
-    # These predictions are the basis for threshold selection.
-    # ========================================================
+    with (fold_dir / "inner_oof_predictions.tsv").open("w", newline="") as file:
+        writer = csv.writer(file, delimiter="\t")
+        writer.writerow(["sample_id", "group_id", "label", "score"])
+        for (index, label, score) in zip(fold_result["outer_train_idx"], fold_result["inner_oof_labels"], fold_result["inner_oof_scores"]):
+            sample = samples[int(index)]
+            writer.writerow([sample["sample_id"], sample["group_id"], int(label), float(score)])
+    with (fold_dir / "test_predictions.tsv").open("w", newline="") as file:
+        writer = csv.writer(file, delimiter="\t")
+        writer.writerow(["sample_id", "group_id", "label", "score", "prediction", "threshold"])
+        for (index, label, score, prediction) in zip(fold_result["outer_test_idx"], fold_result["test_labels"], fold_result["test_scores"], fold_result["test_predictions"]):
+            sample = samples[int(index)]
+            writer.writerow([sample["sample_id"], sample["group_id"], int(label), float(score), int(prediction), float(fold_result["threshold"])])
 
-    with (
-        fold_dir
-        /
-        "inner_oof_predictions.tsv"
-    ).open(
-        "w",
-        newline=""
-    ) as file:
-
-
-        writer = csv.writer(
-            file,
-            delimiter="\t"
-        )
-
-
-        writer.writerow(
-            [
-                "sample_id",
-                "group_id",
-                "label",
-                "score"
-            ]
-        )
-
-
-        for (
-            index,
-            label,
-            score
-        ) in zip(
-
-            fold_result[
-                "outer_train_idx"
-            ],
-
-            fold_result[
-                "inner_oof_labels"
-            ],
-
-            fold_result[
-                "inner_oof_scores"
-            ]
-
-        ):
-
-
-            sample = samples[
-                int(
-                    index
-                )
-            ]
-
-
-            writer.writerow(
-                [
-                    sample[
-                        "sample_id"
-                    ],
-
-                    sample[
-                        "group_id"
-                    ],
-
-                    int(
-                        label
-                    ),
-
-                    float(
-                        score
-                    )
-                ]
-            )
-
-
-    # ========================================================
-    # Save outer-test predictions
-    # ========================================================
-
-    with (
-        fold_dir
-        /
-        "test_predictions.tsv"
-    ).open(
-        "w",
-        newline=""
-    ) as file:
-
-
-        writer = csv.writer(
-            file,
-            delimiter="\t"
-        )
-
-
-        writer.writerow(
-            [
-                "sample_id",
-                "group_id",
-                "label",
-                "score",
-                "prediction",
-                "threshold"
-            ]
-        )
-
-
-        for (
-            index,
-            label,
-            score,
-            prediction
-        ) in zip(
-
-            fold_result[
-                "outer_test_idx"
-            ],
-
-            fold_result[
-                "test_labels"
-            ],
-
-            fold_result[
-                "test_scores"
-            ],
-
-            fold_result[
-                "test_predictions"
-            ]
-
-        ):
-
-
-            sample = samples[
-                int(
-                    index
-                )
-            ]
-
-
-            writer.writerow(
-                [
-                    sample[
-                        "sample_id"
-                    ],
-
-                    sample[
-                        "group_id"
-                    ],
-
-                    int(
-                        label
-                    ),
-
-                    float(
-                        score
-                    ),
-
-                    int(
-                        prediction
-                    ),
-
-                    float(
-                        fold_result[
-                            "threshold"
-                        ]
-                    )
-                ]
-            )
-
-# ============================================================
-# Step 8.2:
-# Calculate and save five-fold summary
-# ============================================================
-
-
-def save_cv_summary(
-    all_fold_metrics,
-    output_dir
-):
-
-    # --------------------------------------------------------
-    # Save raw fold metrics
-    # --------------------------------------------------------
-    with (
-        output_dir
-        /
-        "all_fold_metrics.json"
-    ).open(
-        "w"
-    ) as file:
-        json.dump(
-            all_fold_metrics,
-            file,
-            indent=2
-        )
-    # --------------------------------------------------------
-    # Metrics to summarize
-    # --------------------------------------------------------
+def save_cv_summary(all_fold_metrics, output_dir):
+    with (output_dir / "all_fold_metrics.json").open("w") as file:
+        json.dump(all_fold_metrics, file, indent=2)
     metric_names = ["accuracy", "precision", "recall", "f1", "mcc", "auroc", "auprc", "threshold" ]
     summary = {}
-    # ========================================================
-    # Mean +/- standard deviation across five OUTER test folds
-    # ========================================================
     for metric_name in metric_names:
         values = np.asarray([fold_metrics[metric_name] for fold_metrics in all_fold_metrics], dtype=np.float64)
-
-
-        summary[metric_name] = {"mean":float(
-                    np.mean(
-                        values
-                    )
-                ),
-
-            "sd":
-                float(
-                    np.std(
-                        values,
-                        ddof=1
-                    )
-                ),
-
-            "values":
-                [
-                    float(x)
-                    for x
-                    in values
-                ]
-        }
-
-
-    # --------------------------------------------------------
-    # Save summary JSON
-    # --------------------------------------------------------
-
+        summary[metric_name] = {"mean":float(np.mean(values)), "sd":float(np.std(values, ddof=1)), "values":[float(x) for x in values]}
     with (output_dir / "summary.json").open("w") as file:
         json.dump(summary, file, indent=2)
     with (output_dir / "summary.tsv").open("w", newline="") as file:
@@ -785,8 +557,7 @@ def save_cv_summary(
         writer.writerow(["metric", "fold_1", "fold_2", "fold_3", "fold_4", "fold_5", "mean", "sd"])
         for metric_name in metric_names:
             values = summary[metric_name]["values"]
-            writer.writerow([metric_name, *values, summary[metric_name]["mean"], summary[metric_name]["sd"]])
-    
+            writer.writerow([metric_name, *values, summary[metric_name]["mean"], summary[metric_name]["sd"]])   
     print("\n" "============================================================")
     print("Five-fold outer-test performance")
     print("============================================================")
@@ -797,7 +568,6 @@ def save_cv_summary(
             f"+/- "
             f"{summary[metric_name]['sd']:.4f}"
         )
-
     return summary
 output_dir = Path(args.output_dir)
 output_dir.mkdir(parents=True, exist_ok=True)
@@ -805,132 +575,4 @@ with (output_dir / "run_arguments.json").open("w") as file:
     json.dump(vars(args), file, indent=2)
 all_fold_metrics = run_five_fold_cv(output_dir=output_dir)
 summary = save_cv_summary(all_fold_metrics=all_fold_metrics, output_dir=output_dir)
-
-
 print("\nTraining completed.")
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-# Split data into training, validation, and test sets
-train_size = int(0.6 * len(data))
-val_size = int(0.2 * len(data))
-test_size = len(data) - train_size - val_size
-
-data_train, data_val, data_test = np.split(data, [train_size, train_size + val_size])
-label_train, label_val, label_test = np.split(labels, [train_size, train_size + val_size])
-
-print("Data loaded and split into train, validation, and test sets.")
-
-# 将数据转换为 tensor，但避免一次性将整个数据集加载到内存中
-data_train_tensor = torch.from_numpy(data_train).float()
-label_train_tensor = torch.from_numpy(label_train).float()
-
-data_val_tensor = torch.from_numpy(data_val).float()
-label_val_tensor = torch.from_numpy(label_val).float()
-
-data_test_tensor = torch.from_numpy(data_test).float()
-label_test_tensor = torch.from_numpy(label_test).float()
-
-# 创建 TensorDataset
-train_dataset = TensorDataset(data_train_tensor, label_train_tensor)
-val_dataset = TensorDataset(data_val_tensor, label_val_tensor)
-test_dataset = TensorDataset(data_test_tensor, label_test_tensor)
-
-# 创建 DataLoader，并设置 pin_memory 和更小的 batch size
-train_loader = DataLoader(dataset=train_dataset, batch_size=args.batch_size, shuffle=True, pin_memory=True)
-val_loader = DataLoader(dataset=val_dataset, batch_size=args.batch_size, shuffle=False, pin_memory=True)
-test_loader = DataLoader(dataset=test_dataset, batch_size=args.batch_size, shuffle=False, pin_memory=True)
-
-
-# Define the model
-class CharPlantCNN(nn.Module):
-    def __init__(self):
-        super(CharPlantCNN, self).__init__()
-        self.conv1 = nn.Conv1d(in_channels=768, out_channels=args.nb_filter1, kernel_size=args.filter_len1, padding=args.filter_len1 // 2)
-        self.conv2 = nn.Conv1d(in_channels=args.nb_filter1, out_channels=args.nb_filter2, kernel_size=args.filter_len2, padding=args.filter_len2 // 2)
-
-        # self.conv1 = nn.Conv1d(in_channels=4, out_channels=args.nb_filter1, kernel_size=args.filter_len1, padding='same')
-        # self.conv2 = nn.Conv1d(in_channels=args.nb_filter1, out_channels=args.nb_filter2, kernel_size=args.filter_len2, padding='same')
-        self.dropout = nn.Dropout(args.dropout)
-        self.fc1 = nn.Linear(in_features=args.nb_filter2 * 500, out_features=args.hidden)
-        self.fc2 = nn.Linear(in_features=args.hidden, out_features=1)
-        self.relu = nn.ReLU()
-        self.sigmoid = nn.Sigmoid()
-
-    def forward(self, x):
-        # 调整输入维度
-        x = x.transpose(1, 2)
-        x = self.relu(self.conv1(x))
-        x = self.dropout(x)
-        x = self.relu(self.conv2(x))
-        x = self.dropout(x)
-        x = x.view(x.size(0), -1)  # flatten
-        x = self.fc1(x)
-        x = self.dropout(x)
-        x = self.fc2(x)
-        return torch.sigmoid(x)
-
-
-model = CharPlantCNN().to(device)
-
-# Define loss function and optimizer
-criterion = nn.BCELoss()
-optimizer = optim.SGD(model.parameters(), lr=args.learningrate, momentum=0.9, weight_decay=1e-5)
-
-# Training and validation
-best_val_loss = float('inf')
-patience_counter = 0
-
-print("Starting training...")
-start_time = time.time()
-
-# For tracking losses
-train_losses = []
-val_losses = []
-accuracies = []
-val_accuracies = []
-
-for epoch in range(args.epochs):
-    model.train()
-    running_loss = 0.0
-    correct = 0
-    total = 0
-    for inputs, labels in train_loader:
-        inputs, labels = inputs.to(device), labels.to(device)
-        # 在数据加载后检查并调整输入形状
-        optimizer.zero_grad()
-        outputs = model(inputs)
-        loss = criterion(outputs.squeeze(), labels)
-        loss.backward()
-        optimizer.step()
-        running_loss += loss.item() * inputs.size(0)
-        preds = torch.round(outputs.squeeze())
-        correct += (preds == labels).sum().item()
-        total += labels.size(0)
-
-    epoch_loss = running_loss / len(train_loader.dataset)
-    train_losses.append(epoch_loss)
-    accuracy = correct / total
-    accuracies.append(accuracy)
-    print(f'Epoch {epoch+1}/{args.epochs}, Loss: {epoch_loss:.4f}, Accuracy: {accuracy:.4f}')
-
-
-end_time = time.time()
-print(f"Training completed in {int(end_time - start_time)} seconds.")
-
-
