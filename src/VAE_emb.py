@@ -769,7 +769,7 @@ atac_embs = net.get_shared_embeddings("atac", atac_data_std)
 rna.obsm["X_glue"] = rna_embs
 atac.obsm["X_glue"] = atac_embs
 
-# （BH校正与cis-scaffold推断已由src/regulatory_inference.py负责，此处删除冗余副本）
+
 
 feature_embs = net.encode_graph()
 v_rna = feature_embs[:net.n_genes, :]
