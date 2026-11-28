@@ -34,7 +34,7 @@ motif_input_file = os.path.join(input_file_path, file)
 
 os.chdir("../model")
 input_model_path = os.getcwd()
-model_file = [f for f in os.listdir() if f.endswith('.pth')][0]
+model_file = [f for f in os.listdir() if f.endswith(('.pth', '.pt'))][0]  # model_OCR.py保存的是best_model.pt
 model_path = os.path.join(input_model_path, model_file)
 
 # Define the model
@@ -44,7 +44,7 @@ class CharPlantCNN(nn.Module):
         self.conv1 = nn.Conv1d(in_channels=768, out_channels=args.nb_filter1, kernel_size=args.filter_len1, padding=args.filter_len1 // 2)
         self.conv2 = nn.Conv1d(in_channels=args.nb_filter1, out_channels=args.nb_filter2, kernel_size=args.filter_len2, padding=args.filter_len2 // 2)
         self.dropout = nn.Dropout(args.dropout)
-        self.fc1 = nn.Linear(in_features=args.nb_filter2 * 512, out_features=args.hidden)
+        self.fc1 = nn.Linear(in_features=args.nb_filter2 * 500, out_features=args.hidden)  # SEQ_LEN=500，须与model_OCR.py一致
         self.fc2 = nn.Linear(in_features=args.hidden, out_features=1)
         self.relu = nn.ReLU()
         self.sigmoid = nn.Sigmoid()
@@ -130,13 +130,18 @@ def meme_header(f, seqs):
 
 # Load the PyTorch model
 model = CharPlantCNN().to(device)
-model.load_state_dict(torch.load(model_path, map_location=device))
+checkpoint = torch.load(model_path, map_location=device)
+if isinstance(checkpoint, dict) and "model_state_dict" in checkpoint:
+    checkpoint = checkpoint["model_state_dict"]  # model_OCR.py保存的是带model_state_dict键的字典
+model.load_state_dict(checkpoint)
 model.eval()
 
 # Define a function to get the output of a specific layer
 def get_layer_output(model, x, layer_index):
     with torch.no_grad():
         x = x.to(device)
+        if layer_index == 1:  # children顺序无法索引到relu(conv1)，显式取第一层卷积后的激活
+            return model.relu(model.conv1(x))
         modules = list(model.children())
         for i in range(layer_index + 1):
             x = modules[i](x)

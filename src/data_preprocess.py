@@ -6,8 +6,7 @@ import numpy as np
 from Bio import SeqIO
 from Bio.Seq import Seq
 from Bio.SeqRecord import SeqRecord
-from transformers import AutoTokenizer, BertModel, BertConfig
-from embedding import load_dnabert2, generate_base_embedding, save_embedding
+from embedding import load_dnabert2, finetune_dnabert2, generate_base_embedding, save_embedding
 
 
 # 解析参数
@@ -16,6 +15,8 @@ parser.add_argument("--genome", "-g", required=False, default="genomic.fna", hel
 parser.add_argument("--bed", "-b", required=False, default="peak.bed", help="染色质开放区BED文件")
 parser.add_argument("--out_dir", "-o", default="data_preprocess", help="输出目录")
 parser.add_argument("--repeat", "-r", default=None, help="重复序列区域BED文件；不提供则跳过repeat filtering")
+parser.add_argument("--finetune", action="store_true", help="先在正负样本上微调DNABERT-2（论文Methods：DNABERT-2 fine-tuning），再用微调后的编码器生成嵌入")
+parser.add_argument("--finetune_epochs", default=3, type=int, help="DNABERT-2微调轮数（默认3）")
 args = parser.parse_args()
 
 # 创建输出目录
@@ -77,6 +78,7 @@ with open(args.bed, "r") as f:
             continue
         if set(seq) - DNA_ALPHABET:
             continue
+        record = SeqRecord(Seq(seq), id=f"{chrom}_{window_start}_{window_end}", description="")
         # 保存peak及实际500-bp窗口坐标
         record.annotations["chrom"] = chrom
         record.annotations["peak_start"] = start
@@ -225,6 +227,16 @@ for pos,neg in zip(sequences, negative_sequences):
 print("Loading DNABERT-2...")
 tokenizer, model, device = load_dnabert2()
 
+# Step 7b:（可选）先微调DNABERT-2再生成嵌入（论文Methods: DNABERT-2 fine-tuning）
+if args.finetune:
+    print("Fine-tuning DNABERT-2 on the balanced ACR dataset...")
+    ft_seqs = [row["sequence"] for row in dataset]
+    ft_labels = [1 if row["id"].startswith("pos_") else 0 for row in dataset]
+    tokenizer, model, device = finetune_dnabert2(
+        ft_seqs, ft_labels, tokenizer, model, device,
+        epochs=args.finetune_epochs,
+        out_dir=os.path.join(args.out_dir, "dnabert2_finetuned"))
+
 # Step 8:生成正负样本npy
 
 print("Generating embeddings...")
@@ -233,4 +245,18 @@ for row in dataset:
     if embedding.shape != (500,768):
         raise RuntimeError(f"Unexpected embedding shape: {embedding.shape}")
     save_embedding(os.path.join(embedding_dir, row["id"].replace(":", "_")+".npy"), embedding)
+
+# Step 9: 保存motif.py所需的训练集（正样本序列与对应嵌入堆叠，行序一致）
+pos_rows = [row for row in dataset if row["id"].startswith("pos_")]
+data_train = np.lib.format.open_memmap(
+    os.path.join(args.out_dir, "data_train.npy"), mode="w+",
+    dtype=np.float32, shape=(len(pos_rows), WINDOW_SIZE, 768))
+for k, row in enumerate(pos_rows):
+    data_train[k] = np.load(os.path.join(embedding_dir, row["id"].replace(":", "_")+".npy"))
+data_train.flush()
+del data_train
+with open(os.path.join(args.out_dir, "train.txt"), "w") as f:
+    for row in pos_rows:
+        f.write(row["id"] + "\t" + row["sequence"] + "\n")
+print("Saved data_train.npy / train.txt for motif extraction (positives only)")
 print("Preprocessing completed.")

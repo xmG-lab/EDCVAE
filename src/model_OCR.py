@@ -8,8 +8,6 @@ import numpy as np
 import torch
 import torch.nn as nn
 import torch.optim as optim
-import pyfiglet
-import matplotlib.pyplot as plt
 
 from sklearn.metrics import (accuracy_score, average_precision_score, f1_score, matthews_corrcoef, precision_score, recall_score, roc_auc_score,)
 from sklearn.model_selection import StratifiedGroupKFold
@@ -18,14 +16,14 @@ from torch.utils.data import DataLoader, Dataset
 # Step 0: Fixed input dimension
 SEQ_LEN = 500
 EMBED_DIM = 768
-N_SPLITS = 5
+N_FOLDS = 5
 
 # Step 1: 参数解析
 def parse_arguments():
     parser = argparse.ArgumentParser( description="Training CharPlant CNN model")
     parser.add_argument("--data_dir", "--data-dir", dest="data_dir", default="data_preprocess/embeddings", help="Directory containing pos_*.npy and neg_*.npy embeddings.")
     parser.add_argument("--output_dir", "--output-dir", dest="output_dir", default="ocr_cv_results", help="Directory used to save cross-validation results.")
-    parser.add_argument("-e", default=150, type=int, required=False, help="Number of epochs. (default: 150)")
+    parser.add_argument("-e", "--epochs", dest="epochs", default=150, type=int, required=False, help="Number of epochs. (default: 150)")
     parser.add_argument("--patience", "-p", default=20, type=int, required=False, help="Number of epochs for early stopping. (default: 20)")
     parser.add_argument("--learningrate", "-lr", default=0.001, type=float, required=False, help="Learning rate. (default: 0.001)")
     parser.add_argument("--batch_size", "--batch-size", "-b", dest="batch_size", default=28, type=int, required=False, help="Batch size. (default: 28)")
@@ -36,8 +34,11 @@ def parse_arguments():
     parser.add_argument("--filter_len2", "--filter-len2", "-fl2", dest="filter_len2", default=11, type=int, required=False, help="Kernel size of second convolution layer. (default: 11)")
     parser.add_argument( "--hidden", "-hd", default=200, type=int, required=False, help="Units in fully connected layer. (default: 200)")
     args = parser.parse_args()
-  
-#Step 2: Device configuration 
+    return args
+
+args = parse_arguments()
+
+#Step 2: Device configuration
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 print( "Using device:", device)
 
@@ -189,7 +190,7 @@ def evaluate_model(model, data_loader):
 def select_threshold(true_labels, prediction_scores):
     # Threshold is selected ONLY using validation data.Test labels must never be used here.
     # Optimization criterion:maximum F1 score
-    candidate_thresholds = np.unique(np.concatenate([np.array([0.0]), prediction_scores, np.array([1.0]]))
+    candidate_thresholds = np.unique(np.concatenate([np.array([0.0]), prediction_scores, np.array([1.0])]))
     best_threshold = 0.5
     best_f1 = -1.0
     for threshold in candidate_thresholds:

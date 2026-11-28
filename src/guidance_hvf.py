@@ -54,8 +54,10 @@ atac_adata.var["chromEnd"] = split.map(lambda x: x[2]).astype(int)
 atac_df = atac_adata.var.copy()
 
 # ------------------- 构建RNA锚定的调控图 -------------------
-
-G = scglue.genomics.rna_anchored_guidance_graph(rna_adata, atac_adata)
+# extend_range=150000：论文Methods中peak-基因±150kb窗口内建边
+# （服务器环境安装的scglue支持该参数；extend_range=0时仅保留与
+#   基因区+2kb promoter重叠的peak）
+G = scglue.genomics.rna_anchored_guidance_graph(rna_adata, atac_adata, extend_range=150000)
 
 print("构建的图包含节点数：", G.number_of_nodes())
 print("构建的图包含边数：", G.number_of_edges())
